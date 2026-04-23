@@ -1,0 +1,1220 @@
+
+
+
+
+import React, { useState, useEffect, useContext } from 'react';
+import { Row, Col, Button, Form, Modal } from 'react-bootstrap';
+import axios from 'axios';
+import { API_BASE_URL } from '../config/Config';
+import CardWithHeader from '../components/CardWithHeader';
+import { TabLabels, Tabs } from '../components/TabIcons';
+import Swal from 'sweetalert2';
+import '../pages/Amendment.css';
+import { Context } from '../context/ContextData';
+import { FaUpload } from 'react-icons/fa';
+import PollutionDocUploadModal from '../components/PollutionDocUploadModal';
+import DocumentModal from '../components/DocumentModal';
+import ITDocumentModal from '../components/ITDocumentModal';
+
+const TaxReturns = () => {
+  const { totalMasterData = [] } = useContext(Context);
+
+  const [modalData, setModalData] = useState({
+    plant: '',
+    approvalAuthority: '',
+    categery: '',
+    // amend: ,
+    fromDate: '',
+    endDate: '',
+    appliedPaidOn: '',
+    dueDate: '',
+    files: [],
+    comments: '',
+  });
+
+  console.log("modaaaaaaaaaaaaaaa", modalData);
+
+  const [showUploadModal, setShowUploadModal] = useState(false);
+  const [showCreateForm, setShowCreateForm] = useState(false);
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [showTable, setShowTable] = useState(false);
+  const [returnsData, setReturnsData] = useState([]);
+  const [activeButton, setActiveButton] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [selectedPlant, setSelectedPlant] = useState('');
+  const [selectedAuthority, setSelectedAuthority] = useState('');
+  
+  const [newDocs, setNewDocs] = useState([]);
+  const [showDocModal, setShowDocModal] = useState(false);
+  const [modalDocs, setModalDocs] = useState([]);
+  const [modalTitle, setModalTitle] = useState('');
+  const [showViewModal, setShowViewModal] = useState(false);
+  const [viewData, setViewData] = useState(null);
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [editData, setEditData] = useState(null);
+  const [recordsExist, setRecordsExist] = useState(false);
+  const [selectedValidity, setSelectedValidity] = useState("");
+  const [existingRecord, setExistingRecord] = useState(null);
+  const [isCheckingRecords, setIsCheckingRecords] = useState(false);
+
+
+
+  console.log(modalDocs,"fffffffff55555555");
+
+  const returnsDataValidity = [
+    "tax returns",
+    "EC (Environmetal Clearance)",
+    "Received CFE",
+    "Application for CFO"
+  ];
+
+  // Sync selectedValidity with modalData.categery
+  useEffect(() => {
+    setModalData(prev => ({
+      ...prev,
+      categery: selectedValidity,
+    
+      endDate: "",
+    }));
+  }, [selectedValidity]);
+
+
+
+// Check if records exist in tax_returns table for the selected plant and category
+// Check if records exist in tax_returns table for the selected plant and category
+useEffect(() => {
+  const checkRecordsExist = async () => {
+    if (!selectedPlant || !selectedValidity || !selectedAuthority) {
+      setRecordsExist(false);
+      return;
+    }
+
+    setIsCheckingRecords(true);
+
+    try {
+      const normalize = (str) =>
+        str?.replace(/\u00A0/g, ' ').replace(/\s+/g, ' ').trim();
+
+      // Check for records with matching CATEG (Process)
+      const url = `${API_BASE_URL}/tax-returns-selectedplant/filter?PLANT=${encodeURIComponent(normalize(selectedPlant))}&APPROVAL_AUTHORITY=${encodeURIComponent(normalize(selectedAuthority))}&CATEG=${encodeURIComponent(normalize(selectedValidity))}`;
+      
+      const response = await axios.get(url);
+      const data = response?.data?.ITReturns || [];
+
+      console.log("Records check:", data);
+      
+      // Set recordsExist to true if there are any records
+      setRecordsExist(data.length > 0);
+    } catch (error) {
+      console.error("Error checking records:", error);
+      setRecordsExist(false);
+    } finally {
+      setIsCheckingRecords(false);
+    }
+  };
+
+  checkRecordsExist();
+}, [selectedPlant, selectedValidity, selectedAuthority]);
+
+
+  
+
+
+useEffect(() => {
+  const fetchExistingRecord = async () => {
+    // Only fetch if all three selections are made
+    if (!selectedPlant || !selectedValidity || !selectedAuthority) {
+      setExistingRecord(null);
+      setModalData(prev => ({ 
+        ...prev, 
+        fromDate: '', 
+        endDate: '',
+        amend:''
+      }));
+      return;
+    }
+
+    try {
+      const location = selectedPlant.trim().replace(/\s+/g, ' ');
+      const process = selectedValidity.trim().replace(/\s+/g, ' ');
+      
+      // API call to fetch existing record
+      const url = `${API_BASE_URL}/get-pcb-data?location=${encodeURIComponent(location)}&process=${encodeURIComponent(process)}`;
+      
+      const response = await axios.get(url);
+      const data = response?.data;
+
+      console.log("Fetched PCB data:", data);
+
+      if (data && data.from_date && data.to_date) {
+        setExistingRecord(data);
+        
+        // Convert dates from DD-MM-YYYY to YYYY-MM-DD for input fields
+        const convertToYYYYMMDD = (dateStr) => {
+          if (!dateStr) return '';
+          const parts = dateStr.split('-');
+          if (parts.length === 3) {
+            // Check if it's in DD-MM-YYYY format
+            if (parts[0].length === 2 && parts[1].length === 2 && parts[2].length === 4) {
+              return `${parts[2]}-${parts[1]}-${parts[0]}`;
+            }
+          }
+          return dateStr;
+        };
+        
+        // Auto-fill the dates in modalData (convert to YYYY-MM-DD format)
+        setModalData(prev => ({
+          ...prev,
+          fromDate: convertToYYYYMMDD(data.from_date),
+          endDate: convertToYYYYMMDD(data.to_date),
+          amend: data.category,
+
+        }));
+      } else {
+        setExistingRecord(null);
+        setModalData(prev => ({ 
+          ...prev, 
+          fromDate: '', 
+          endDate: '' ,
+          amend:'',
+        }));
+      }
+    } catch (error) {
+      console.error("Error fetching existing record:", error);
+      setExistingRecord(null);
+      setModalData(prev => ({ 
+        ...prev, 
+        fromDate: '', 
+        endDate: '' 
+      }));
+    }
+  };
+
+  fetchExistingRecord();
+}, [selectedPlant, selectedValidity, selectedAuthority]);
+
+
+
+  useEffect(() => {
+    const today = new Date();
+    const mm = String(today.getMonth() + 1).padStart(2, "0");
+    const dd = String(today.getDate()).padStart(2, "0");
+    const yyyy = today.getFullYear();
+    const formattedToday = `${yyyy}-${mm}-${dd}`;
+    // setModalData((prev) => ({ ...prev, dueDate: formattedToday }));
+  }, []);
+
+  const isTaxReturns = selectedValidity === "tax returns";
+
+  const handleRemoveFile = (index) => {
+    const updatedFiles = modalData.files.filter((_, i) => i !== index);
+    setModalData((prev) => ({ ...prev, files: updatedFiles }));
+  };
+
+  const handlePlantChange = (value) => {
+    setSelectedPlant(value);
+    setModalData(prev => ({ ...prev, plant: value }));
+    setActiveButton('');
+    setShowTable(false);
+    setShowCreateForm(false);
+  };
+
+  const handleAuthorityChange = (value) => {
+    setSelectedAuthority(value);
+    setModalData(prev => ({ ...prev, approvalAuthority: value }));
+    setActiveButton('');
+    setShowTable(false);
+    setShowCreateForm(false);
+  };
+
+  const handleCategoryChange = (value) => {
+    setSelectedValidity(value);
+    setActiveButton('');
+    setShowTable(false);
+    setShowCreateForm(false);
+  };
+
+  const resetForm = () => {
+    setModalData({
+      plant: selectedPlant,
+      approvalAuthority: selectedAuthority,
+      categery: selectedValidity,
+      fromDate: existingRecord?.from_date || '',
+      endDate: existingRecord?.to_date || '',
+      appliedPaidOn: '',
+      amend:"",
+      dueDate: '',
+      files: [],
+      comments: '',
+    });
+    setNewDocs([]);
+  };
+
+  const formatDate = (dateStr) => {
+    if (!dateStr) return "-";
+
+    const parts = dateStr.split("-");
+    if (parts.length !== 3) return dateStr;
+
+    const [year, month, day] = parts;
+    return `${day}-${month}-${year}`;
+  };
+
+  const handleCreate = () => {
+    if (!selectedPlant) {
+      Swal.fire('Error', 'Please select a plant first', 'error');
+      return;
+    }
+    if (!selectedAuthority) {
+      Swal.fire('Error', 'Please select approval authority first', 'error');
+      return;
+    }
+
+    if (!selectedValidity) {
+      Swal.fire('Error', 'Please select Categories first', 'error');
+      return;
+    }
+
+    // Check if records already exist
+    // if (recordsExist) {
+    //   Swal.fire('Info', 'Records already exist for this plant and category. Please use ADD button to add more records.', 'info');
+    //   return;
+    // }
+
+    // Set categery in modalData when creating
+    setModalData(prev => ({
+      ...prev,
+      categery: selectedValidity
+    }));
+
+    setShowCreateForm(true);
+    setShowTable(false);
+  };
+
+  const handleSubmit = async () => {
+    console.log("Submitting with categery:", modalData.categery);
+    
+    if (!modalData.fromDate || !modalData.endDate || !modalData.appliedPaidOn || newDocs.length === 0) {
+      Swal.fire('Error', 'Please fill all required fields and upload at least one document', 'error');
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const formPayload = new FormData();
+      formPayload.append("PLANT", modalData.plant);
+      formPayload.append("APPROVAL_AUTHORITY", modalData.approvalAuthority);
+      formPayload.append("CATEG", modalData.categery);
+      formPayload.append("FROM_DATE", modalData.fromDate);
+      formPayload.append("END_DATE", modalData.endDate);
+      formPayload.append("APPLIED_PAID_ON", modalData.appliedPaidOn);
+      formPayload.append("COMMENTS", modalData.comments);
+  formPayload.append("AMD_CATEGORY", modalData.amend);
+
+      newDocs.forEach((file) => {
+        formPayload.append("FILES[]", file);
+      });
+
+      const response = await axios.post(`${API_BASE_URL}/it-returns-Store`, formPayload, {
+        headers: { "Content-Type": "multipart/form-data" },
+      });
+    
+      await Swal.fire('Success', 'Tax return submitted successfully!', 'success');
+      resetForm();
+      setNewDocs([]);
+      setShowCreateForm(false);
+      setActiveButton('');
+      // Refresh the records check after successful submission
+      setRecordsExist(true);
+      handleView();
+    } catch (error) {
+      console.error("Error submitting form:", error);
+      Swal.fire('Error', 'Failed to submit tax return', 'error');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleAdd = async () => {
+    if (!selectedPlant) {
+      Swal.fire('Error', 'Please select a plant first', 'error');
+      return;
+    }
+
+    if (!selectedAuthority) {
+      Swal.fire('Error', 'Please select approval authority first', 'error');
+      return;
+    }
+
+    if (!selectedValidity) {
+      Swal.fire('Error', 'Please select Categories first', 'error');
+      return;
+    }
+
+    try {
+      const normalize = (str) =>
+        str?.replace(/\u00A0/g, ' ').replace(/\s+/g, ' ').trim();
+
+      const url = `${API_BASE_URL}/tax-returns-selectedplant/filter?PLANT=${encodeURIComponent(normalize(selectedPlant))}&APPROVAL_AUTHORITY=${encodeURIComponent(normalize(selectedAuthority))}&CATEG=${encodeURIComponent(normalize(selectedValidity))}`;
+
+      const response = await axios.get(url);
+      const data = response?.data?.ITReturns || [];
+
+      if (data.length === 0) {
+        Swal.fire('Info', 'No existing records found. Please create a new tax return first.', 'info');
+        return;
+      }
+
+      setReturnsData(data);
+      setShowTable(true);
+      setShowCreateForm(false);
+      setActiveButton('add');
+
+      const lastRecord = data[data.length - 1];
+      const lastEndDate = lastRecord.END_DATE || '';
+
+      let nextFromDate = '';
+      if (lastEndDate) {
+        const dateObj = new Date(lastEndDate);
+        dateObj.setDate(dateObj.getDate() + 1);
+        nextFromDate = dateObj.toISOString().split("T")[0];
+      }
+
+      let calculatedEndDate = '';
+      if (nextFromDate && selectedValidity === "tax returns") {
+        const dateObj = new Date(nextFromDate);
+        dateObj.setMonth(dateObj.getMonth() + 6);
+        dateObj.setDate(dateObj.getDate() - 1);
+        calculatedEndDate = dateObj.toISOString().split("T")[0];
+      }
+
+      setModalData({
+        plant: selectedPlant,
+        approvalAuthority: selectedAuthority,
+        categery: selectedValidity,
+        fromDate: nextFromDate,
+        endDate: calculatedEndDate,
+        appliedPaidOn: '',
+        dueDate: modalData.dueDate,
+        files: [],
+        comments: '',
+      });
+
+      setShowAddModal(true);
+    } catch (error) {
+      console.error("Error fetching data:", error);
+      Swal.fire('Error', 'Failed to fetch tax returns', 'error');
+    }
+  };
+
+  const handleView = async () => {
+    if (!selectedPlant) {
+      Swal.fire('Error', 'Please select a plant first', 'error');
+      return;
+    }
+
+    if (!selectedAuthority) {
+      Swal.fire('Error', 'Please select approval authority first', 'error');
+      return;
+    }
+
+    if (!selectedValidity) {
+      Swal.fire('Error', 'Please select Categories first', 'error');
+      return;
+    }
+
+    try {
+      const normalize = (str) =>
+        str?.replace(/\u00A0/g, ' ').replace(/\s+/g, ' ').trim();
+
+      const url = `${API_BASE_URL}/tax-returns-selectedplant/filter?PLANT=${encodeURIComponent(normalize(selectedPlant))}&APPROVAL_AUTHORITY=${encodeURIComponent(normalize(selectedAuthority))}&CATEG=${encodeURIComponent(normalize(selectedValidity))}`;
+
+      const response = await axios.get(url);
+    
+
+      setReturnsData(response?.data?.ITReturns[0] || []);
+      setShowTable(true);
+      setShowCreateForm(false);
+      setShowAddModal(false);
+      setActiveButton('view');
+    } catch (error) {
+      console.error("Error fetching data:", error);
+      Swal.fire('Error', 'Failed to fetch tax returns', 'error');
+    }
+  };
+
+  const handleViewRecord = (item) => {
+    setViewData(item);
+    setShowViewModal(true);
+  };
+
+const handleViewDocs = (item) => {
+  try {
+    console.log("itttttttt", item);
+    
+    // Get files from FILES array
+    const fileList = item.FILES || [];
+    
+    // If FILES is a string, try to parse it as JSON
+    let files = [];
+    if (typeof fileList === 'string') {
+      try {
+        files = JSON.parse(fileList);
+      } catch (e) {
+        files = [fileList];
+      }
+    } else if (Array.isArray(fileList)) {
+      files = fileList;
+    }
+
+    // Create docs array
+    const docs = files.map((filePath, index) => ({
+      DOC_NAME: filePath.split('/').pop() || `Document ${index + 1}`,
+      DOC_PATH: filePath,
+    }));
+
+    if (docs.length === 0) {
+      Swal.fire("Info", "No documents available for this record", "info");
+      return;
+    }
+
+    setModalDocs(docs);
+    setModalTitle(`${item.PLANT} - Documents`);
+    setShowDocModal(true);
+  } catch (e) {
+    console.error("Error parsing documents:", e);
+    Swal.fire("Error", "Failed to load documents", "error");
+  }
+};
+
+  const getButtonStyle = (buttonType) => {
+    const baseStyle = {
+      transition: 'all 0.3s ease',
+    };
+
+    if (activeButton === buttonType) {
+      return {
+        ...baseStyle,
+        backgroundColor: '#0056b3',
+        borderColor: '#004085',
+        transform: 'scale(1.05)',
+        boxShadow: '0 4px 8px rgba(0,0,0,0.2)',
+      };
+    }
+
+    return baseStyle;
+  };
+
+  // Determine if CREATE button should be shown
+  const shouldShowCreateButton = () => {
+    // Don't show CREATE button if:
+    // 1. Plant is not selected
+    // 2. Authority is not selected  
+    // 3. Category is not selected
+    // 4. Records already exist for this combination
+    if (!selectedPlant || !selectedAuthority || !selectedValidity) {
+      return true; // Show but disabled state will be handled by button disable prop
+    }
+    return !recordsExist; // Only show if records don't exist
+  };
+
+  return (
+    <div style={{ padding: '3px' }}>
+      <CardWithHeader title="Tax Returns Section">
+        <Row className=" align-items-end">
+          <Col md={3}>
+            <Form.Group>
+              <Form.Label style={{ fontWeight: '600', fontSize: '14px' }}>
+                Select Plant
+              </Form.Label>
+              <Form.Select
+                value={selectedPlant}
+                onChange={(e) => handlePlantChange(e.target.value)}
+                style={{ border: '1px solid #7b2cbf' }}
+                className="form-select-sm"
+              >
+                <option value="">-- Select Plant --</option>
+                {Array.isArray(totalMasterData) &&
+                  totalMasterData.map((ele, index) => (
+                    <option key={index} value={ele.LOC}>
+                      {ele.LOC}
+                    </option>
+                  ))}
+              </Form.Select>
+            </Form.Group>
+          </Col>
+
+          <Col md={2}>
+            <Form.Group>
+              <Form.Label style={{ fontWeight: '600', fontSize: '14px' }}>
+                Approval Authority
+              </Form.Label>
+              <Form.Select
+                className="form-select-sm"
+                value={selectedAuthority}
+                onChange={(e) => handleAuthorityChange(e.target.value)}
+                style={{ border: '1px solid #7b2cbf' }}
+              >
+                <option value="">Select Authority</option>
+                {Object.entries(Tabs)
+                  .filter((_, index) => index === 0)
+                  .map(([key, label]) => (
+                    <option key={key} value={label}>
+                      {label}
+                    </option>
+                  ))}
+              </Form.Select>
+            </Form.Group>
+          </Col>
+
+          <Col md={2}>
+            <Form.Group>
+              <Form.Label style={{ fontWeight: '600', fontSize: '14px' }}>
+                Process
+              </Form.Label>
+              <Form.Select
+                className="form-select-sm"
+                value={selectedValidity}
+                onChange={(e) => handleCategoryChange(e.target.value)}
+              >
+                <option value="">Select Category</option>
+                {returnsDataValidity.map((item, index) => (
+                  <option key={index} value={item}>
+                    {item}
+                  </option>
+                ))}
+              </Form.Select>
+            </Form.Group>
+          </Col>
+
+          <Col md={4}>
+            <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+              {/* Conditionally show CREATE button only if no records exist */}
+              {/* {shouldShowCreateButton() && ( */}
+{/* Show CREATE button always for non-tax returns or when no records exist */}
+{!recordsExist && (
+  <Button
+    variant="primary"
+    size="sm"
+    onClick={handleCreate}
+    style={getButtonStyle('create')}
+    disabled={!selectedPlant || !selectedAuthority || !selectedValidity || isCheckingRecords}
+    title={!selectedPlant || !selectedAuthority || !selectedValidity ? "Please select all fields first" : ""}
+  >
+    <i className="fas fa-plus me-2"></i>CREATE
+  </Button>
+)}
+   
+
+              <Button
+                variant="info"
+                size="sm"
+                onClick={handleView}
+                style={getButtonStyle('view')}
+                disabled={!selectedPlant || !selectedAuthority || !selectedValidity || isCheckingRecords}
+              >
+                <i className="fas fa-eye me-2"></i>VIEW
+              </Button>
+              <Button
+                variant="success"
+                size="sm"
+                onClick={handleAdd}
+                style={getButtonStyle('add')}
+                disabled={!selectedPlant || !selectedAuthority || !selectedValidity || isCheckingRecords}
+              >
+                <i className="fas fa-plus me-2"></i>ADD
+              </Button>
+            </div>
+          </Col>
+        </Row>
+      </CardWithHeader>
+
+      {showCreateForm && (
+        <div style={{
+          backgroundColor: '#e2e1ebff',
+          borderRadius: '8px',
+          padding: '30px',
+          boxShadow: '0 2px 8px rgba(0,0,0,0.1)',
+          marginTop: '8px',
+          maxWidth: '900px',
+          marginLeft: '250px'
+        }}>
+          <h5 style={{ marginBottom: '20px', color: '#7b2cbf' }}>
+            <i className="fas fa-file-invoice me-2"></i>Create Tax Return
+          </h5>
+
+          <Form>
+            <Row>
+              <Col md={4}>
+                <Form.Group className="mb-3">
+                  <Form.Label>Plant</Form.Label>
+                  <Form.Control type="text" value={modalData.plant} readOnly />
+                </Form.Group>
+              </Col>
+              <Col md={4}>
+                <Form.Group className="mb-3">
+                  <Form.Label>Approval Authority</Form.Label>
+                  <Form.Control type="text" value={modalData.approvalAuthority} readOnly />
+                </Form.Group>
+              </Col>
+
+                    <Col md={4}>
+                <Form.Group className="mb-3">
+                  <Form.Label>Process</Form.Label>
+                  <Form.Control type="text" value={modalData.categery} readOnly />
+                </Form.Group>
+              </Col>
+            </Row>
+
+            <Row>
+
+{
+
+  modalData.amend &&
+    <Col md={3}>
+                <Form.Group className="mb-3">
+                  <Form.Label>Categories</Form.Label>
+                  <Form.Control type="text" value={modalData.amend} readOnly />
+                </Form.Group>
+              </Col>
+}
+          
+
+
+
+
+              <Col md={3}>
+                <Form.Group className="mb-3">
+                  <Form.Label>
+                    From Date <span style={{ color: "red" }}>*</span>
+                  </Form.Label>
+          <Form.Control
+  type="date"
+  value={modalData.fromDate}
+  disabled={!isTaxReturns}
+  onChange={(e) => {
+    if (!isTaxReturns) return;
+
+    const fromDate = e.target.value;
+
+    if (!fromDate) {
+      setModalData((prev) => ({
+        ...prev,
+        fromDate: "",
+        endDate: "",
+      }));
+      return;
+    }
+
+    const dateObj = new Date(fromDate);
+
+    if (isNaN(dateObj)) return;
+
+    const endDateObj = new Date(dateObj);
+    endDateObj.setMonth(endDateObj.getMonth() + 6);
+    endDateObj.setDate(endDateObj.getDate() - 1);
+
+    const formattedEndDate = endDateObj.toISOString().split("T")[0];
+
+    setModalData((prev) => ({
+      ...prev,
+      fromDate,
+      endDate: formattedEndDate,
+    }));
+  }}
+/>
+                </Form.Group>
+              </Col>
+
+              <Col md={3}>
+                <Form.Group className="mb-3">
+                  <Form.Label>
+                    End Date <span style={{ color: "red" }}>*</span>
+                  </Form.Label>
+                 <Form.Control
+  type="date"
+  value={modalData.endDate}
+  disabled={!isTaxReturns}
+  readOnly={isTaxReturns}
+  onChange={(e) => {
+    if (!isTaxReturns) return;
+
+    setModalData((prev) => ({
+      ...prev,
+      endDate: e.target.value,
+    }));
+  }}
+/>
+                </Form.Group>
+              </Col>
+
+              <Col md={3}>
+                <Form.Group className="mb-3">
+                  <Form.Label>
+                    Next Due Date <span style={{ color: "red" }}>*</span>
+                  </Form.Label>
+                  <Form.Control
+                    type="date"
+                    value={modalData.dueDate || ""}
+                    onChange={(e) =>
+                      setModalData((prev) => ({ ...prev, dueDate: e.target.value }))
+                    }
+                  />
+                </Form.Group>
+              </Col>
+            </Row>
+
+            <Row>
+              <Col md={4}>
+                <Form.Group className="mb-3">
+                  <Form.Label>Applied/Paid On <span style={{ color: 'red' }}>*</span></Form.Label>
+                  <Form.Control
+                    type="date"
+                    value={modalData.appliedPaidOn}
+                    onChange={(e) => setModalData(prev => ({ ...prev, appliedPaidOn: e.target.value }))}
+                  />
+                </Form.Group>
+              </Col>
+
+              <Col md={4}>
+                <div className="form-field">
+                  <label className="field-label">
+                    <FaUpload className="label-icon" /> Upload Documents*
+                  </label>
+                  <div className="upload-container">
+                    <button
+                      type="button"
+                      className="upload-button"
+                      onClick={() => setShowUploadModal(true)}
+                    >
+                      <FaUpload className="upload-icon" />
+                      Upload Files
+                      {newDocs.length > 0 && (
+                        <span className="upload-count">
+                          ({newDocs.length} files)
+                        </span>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </Col>
+
+              <Col md={4}>
+                <Form.Group className="mb-3">
+                  <Form.Label>Comments</Form.Label>
+                  <Form.Control
+                    as="textarea"
+                    rows="2"
+                    value={modalData.comments}
+                    onChange={(e) => setModalData(prev => ({ ...prev, comments: e.target.value }))}
+                    placeholder="Enter your comments here..."
+                  />
+                </Form.Group>
+              </Col>
+            </Row>
+            <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setShowCreateForm(false);
+                  setActiveButton('');
+                }}
+                disabled={isSubmitting}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="primary"
+                onClick={handleSubmit}
+                disabled={isSubmitting}
+              >
+                {isSubmitting ? (
+                  <>
+                    <span className="spinner-border spinner-border-sm me-2"></span>
+                    Submitting...
+                  </>
+                ) : (
+                  <>
+                    <i className="fas fa-save me-2"></i>Submit
+                  </>
+                )}
+              </Button>
+            </div>
+          </Form>
+        </div>
+      )}
+
+      {showTable && (
+        <div style={{
+          borderRadius: '8px',
+          overflow: 'hidden',
+          boxShadow: '0 2px 8px rgba(0,0,0,0.1)',
+          marginTop: '20px',
+          height: 'calc(100vh - 200px)',
+          display: 'flex',
+          flexDirection: 'column'
+        }}>
+          {returnsData?.properties?.length === 0 ? (
+            <div className="alert alert-info m-3">
+              No records found for the selected plant and authority.
+            </div>
+          ) : (
+            <div style={{ flex: 1, overflowY: 'auto', overflowX: 'auto' }}>
+              <table className="table table-hover table-sm compact-table" style={{ marginBottom: '0' }}>
+                <thead className='custom-thead'>
+                  <tr>
+                    <th style={{ padding: '10px', borderBottom: '2px solid #dee2e6', fontWeight: '600', backgroundColor: '#a8c5d1' }}>S.No</th>
+                    <th style={{ borderBottom: '2px solid #dee2e6', fontWeight: '600', backgroundColor: '#a8c5d1' }}>Plant Name</th>
+                    <th style={{ borderBottom: '2px solid #dee2e6', fontWeight: '600', backgroundColor: '#a8c5d1' }}>Approval Authority</th>
+                    <th style={{ borderBottom: '2px solid #dee2e6', fontWeight: '600', backgroundColor: '#a8c5d1' }}>Process</th>
+      <th style={{ borderBottom: '2px solid #dee2e6', fontWeight: '600', backgroundColor: '#a8c5d1' }}>Categories</th>
+                    <th style={{ borderBottom: '2px solid #dee2e6', fontWeight: '600', backgroundColor: '#a8c5d1' }}>From Date</th>
+                    <th style={{ borderBottom: '2px solid #dee2e6', fontWeight: '600', backgroundColor: '#a8c5d1' }}>End Date</th>
+                    <th style={{ borderBottom: '2px solid #dee2e6', fontWeight: '600', backgroundColor: '#a8c5d1' }}>Document</th>
+                    <th style={{ borderBottom: '2px solid #dee2e6', fontWeight: '600', backgroundColor: '#a8c5d1' }}>Comments</th>
+                    <th style={{ borderBottom: '2px solid #dee2e6', fontWeight: '600', backgroundColor: '#a8c5d1' }}>Action</th>
+               
+                  </tr>
+                </thead>
+                <tbody>
+                  {returnsData?.properties?.map((item, index) => (
+                    <tr key={index}>
+                      <td style={{ padding: '10px 8px' }}>{index + 1}</td>
+                      <td style={{ padding: '10px 8px', whiteSpace: 'nowrap' }}>
+                        <em>{item.PLANT}</em>
+                      </td>
+                      <td style={{ padding: '10px 8px', whiteSpace: 'nowrap' }}>
+                        {item?.APPROVAL_AUTHORITY || '-'}
+                      </td>
+                      <td style={{ padding: '10px 8px', whiteSpace: 'nowrap' }}>
+                        {item?.CATEG || '-'}
+                      </td>
+
+                             <td style={{ padding: '10px 8px', whiteSpace: 'nowrap' }}>
+                        {item?.AMD_CATEGORY || '-'}
+                      </td>
+                      <td style={{ padding: '10px 8px', whiteSpace: 'nowrap' }}>
+                        {formatDate(item?.FROM_DATE || '-')}
+                      </td>
+                      <td style={{ padding: '10px 8px', whiteSpace: 'nowrap' }}>
+                        {formatDate(item?.END_DATE || '-')}
+                      </td>
+                      <td style={{ padding: '10px 8px' }}>
+                        {item?.FILES
+ ? (
+                          <button
+                            className="btn btn-outline-primary btn-sm"
+                            onClick={() => handleViewDocs(item)}
+                            title="View Documents"
+                          >
+                            <i className="fas fa-file-alt"></i>
+                          </button>
+                        ) : '-'}
+                      </td>
+                      <td style={{ padding: '10px 8px', whiteSpace: 'nowrap' }}>
+                        {item?.COMMENTS || '-'}
+                      </td>
+
+
+                      <td style={{ padding: '10px 8px' }}>
+                        <button
+                          className="btn btn-outline-success btn-sm"
+                          onClick={() => handleViewRecord(item)}
+                          title="View Record"
+                        >
+                          <i className="fas fa-eye"></i>
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      <Modal show={showAddModal} onHide={() => {
+        setShowAddModal(false);
+        setActiveButton('');
+        resetForm();
+      }} size="lg">
+        <Modal.Header closeButton>
+          <Modal.Title>Add New Tax Return</Modal.Title>
+        </Modal.Header>
+        <Modal.Body>
+          <Form>
+            <Row>
+              <Form.Group className="mb-3">
+                <Form.Label>Plant</Form.Label>
+                <Form.Control type="text" value={modalData.plant} readOnly />
+              </Form.Group>
+            </Row>
+
+            <Row>
+              <Form.Group className="mb-3">
+                <Form.Label>Approval Authority</Form.Label>
+                <Form.Control type="text" value={modalData.approvalAuthority} readOnly />
+              </Form.Group>
+            </Row>
+
+            <Row>
+              <Form.Group className="mb-3">
+                <Form.Label>Process</Form.Label>
+                <Form.Control type="text" value={modalData.categery} readOnly />
+              </Form.Group>
+            </Row>
+
+            <Row>
+
+
+
+
+              <Col md={6}>
+
+
+
+                <Form.Group className="mb-3">
+                  <Form.Label>
+                    From Date <span style={{ color: "red" }}>*</span>
+                  </Form.Label>
+                  <Form.Control
+                    type="date"
+                    value={modalData.fromDate}
+                    onChange={(e) => {
+                      const fromDate = e.target.value;
+                      
+                      if (!fromDate) {
+                        setModalData((prev) => ({
+                          ...prev,
+                          fromDate: "",
+                          endDate: "",
+                        }));
+                        return;
+                      }
+                      
+                      const dateObj = new Date(fromDate);
+                      
+                      if (isNaN(dateObj)) {
+                        console.error("Invalid date selected:", fromDate);
+                        return;
+                      }
+                      
+                      let formattedEndDate = "";
+                      if (selectedValidity === "tax returns") {
+                        const endDateObj = new Date(dateObj);
+                        endDateObj.setMonth(endDateObj.getMonth() + 6);
+                        endDateObj.setDate(endDateObj.getDate() - 1);
+                        formattedEndDate = endDateObj.toISOString().split("T")[0];
+                      }
+
+                      setModalData((prev) => ({
+                        ...prev,
+                        fromDate,
+                        endDate: formattedEndDate,
+                      }));
+                    }}
+                  />
+                </Form.Group>
+              </Col>
+
+              <Col md={6}>
+                <Form.Group className="mb-3">
+                  <Form.Label>
+                    End Date <span style={{ color: "red" }}>*</span>
+                  </Form.Label>
+                  <Form.Control
+                    type="date"
+                    value={modalData.endDate}
+                    readOnly={selectedValidity === "tax returns"}
+                    onChange={(e) => {
+                      setModalData((prev) => ({ ...prev, endDate: e.target.value }));
+                    }}
+                  />
+                </Form.Group>
+              </Col>
+            </Row>
+            
+            <Row>
+              <Col md={6}>
+                <Form.Group className="mb-3">
+                  <Form.Label>Applied/Paid On <span style={{ color: 'red' }}>*</span></Form.Label>
+                  <Form.Control
+                    type="date"
+                    value={modalData.appliedPaidOn}
+                    onChange={(e) => setModalData(prev => ({ ...prev, appliedPaidOn: e.target.value }))}
+                  />
+                </Form.Group>
+              </Col>
+
+              <Col md={6}>
+                <Form.Group className="mb-3">
+                  <Form.Label>
+                    Due Date <span style={{ color: "red" }}>*</span>
+                  </Form.Label>
+                  <Form.Control
+                    type="date"
+                    value={modalData.dueDate || ""}
+                    onChange={(e) =>
+                      setModalData((prev) => ({ ...prev, dueDate: e.target.value }))
+                    }
+                  />
+                </Form.Group>
+              </Col>
+            </Row>
+            
+            <Row>
+              <Form.Group className="mb-3">
+                <Form.Label>
+                  <FaUpload className="me-2" />
+                  Upload Documents <span style={{ color: "red" }}>*</span>
+                </Form.Label>
+                <Form.Control
+                  type="file"
+                  multiple
+                  onChange={(e) => {
+                    const files = Array.from(e.target.files); 
+                    setNewDocs((prev) => [...prev, ...files]); 
+                  }}
+                />
+                {newDocs.length > 0 && (
+                  <ul className="mt-2 list-unstyled">
+                    {newDocs.map((file, index) => (
+                      <li key={index} style={{ fontSize: "14px" }}>
+                        📄 {file.name}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </Form.Group>
+            </Row>
+
+            <Row>
+              <Form.Group className="mb-3">
+                <Form.Label>Comments</Form.Label>
+                <Form.Control
+                  as="textarea"
+                  rows="2"
+                  value={modalData.comments}
+                  onChange={(e) =>
+                    setModalData((prev) => ({ ...prev, comments: e.target.value }))
+                  }
+                  placeholder="Enter your comments here..."
+                />
+              </Form.Group>
+            </Row>
+          </Form>
+        </Modal.Body>
+        <Modal.Footer>
+          <Button variant="secondary" onClick={() => {
+            setShowAddModal(false);
+            resetForm();
+            setActiveButton('');
+          }} disabled={isSubmitting}>
+            Cancel
+          </Button>
+          <Button variant="primary" onClick={handleSubmit} disabled={isSubmitting}>
+            {isSubmitting ? (
+              <>
+                <span className="spinner-border spinner-border-sm me-2"></span>
+                Submitting...
+              </>
+            ) : (
+              <>
+                <i className="fas fa-save me-2"></i>Submit
+              </>
+            )}
+          </Button>
+        </Modal.Footer>
+      </Modal>
+
+      <Modal show={showViewModal} onHide={() => setShowViewModal(false)} size="lg">
+        <Modal.Header closeButton>
+          <Modal.Title>Tax Return Details</Modal.Title>
+        </Modal.Header>
+        <Modal.Body>
+          {viewData && (
+            <div>
+              <div>
+                <strong>Plant:</strong> {viewData.PLANT}
+              </div>
+              <div className="mt-2">
+                <strong>Category:</strong> {viewData.CATEG || '-'}
+              </div>
+              <Row className="mt-3">
+                <Col md={6}>
+                  <div>
+                    <strong>From Date:</strong> {formatDate(viewData?.FROM_DATE)}
+                  </div>
+                </Col>
+                <Col md={6}>
+                  <div>
+                    <strong>End Date:</strong> {formatDate(viewData?.END_DATE)}
+                  </div>
+                </Col>
+              </Row>
+              <Row className="mt-3">
+                <div>
+                  <strong>Applied/Paid On:</strong> {formatDate(viewData.APPLIED_PAID_ON)}
+                </div>
+              </Row>
+              <Row className="mt-3">
+                <div>
+                  <strong>Comments:</strong> {viewData.COMMENTS || '-'}
+                </div>
+              </Row>
+            </div>
+          )}
+        </Modal.Body>
+        <Modal.Footer>
+          <Button variant="secondary" onClick={() => setShowViewModal(false)}>
+            Close
+          </Button>
+        </Modal.Footer>
+      </Modal>
+
+      <Modal show={showEditModal} onHide={() => setShowEditModal(false)}>
+        <Modal.Header closeButton>
+          <Modal.Title>Edit Tax Return</Modal.Title>
+        </Modal.Header>
+        <Modal.Body>
+          {editData && (
+            <Form>
+              <Form.Group className="mb-3">
+                <Form.Label>Comments</Form.Label>
+                <Form.Control
+                  as="textarea"
+                  rows={3}
+                  value={editData.COMMENTS || ''}
+                  onChange={(e) => setEditData({ ...editData, COMMENTS: e.target.value })}
+                />
+              </Form.Group>
+            </Form>
+          )}
+        </Modal.Body>
+        <Modal.Footer>
+          <Button variant="secondary" onClick={() => setShowEditModal(false)}>
+            Cancel
+          </Button>
+        </Modal.Footer>
+      </Modal>
+
+      <ITDocumentModal
+        show={showDocModal}
+        onClose={() => setShowDocModal(false)}
+        title={modalTitle}
+        docs={modalDocs}
+      />
+
+      <PollutionDocUploadModal
+        show={showUploadModal}
+        onClose={() => setShowUploadModal(false)}
+        files={newDocs}
+        setFiles={setNewDocs}
+        title="Upload Application Documents"
+      />
+    </div>
+  );
+};
+
+export default TaxReturns;
